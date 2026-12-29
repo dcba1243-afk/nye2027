@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>跨年恩典派對 2027</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{font:18px/1.5 system-ui,"PingFang TC","Noto Sans TC",sans-serif;color:#1c1440;background:#fff6e3 linear-gradient(#fffaf0,#ffeccb 65%,#ffdcc8) fixed;-webkit-user-select:none;user-select:none}
+#fx{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+main{position:relative;z-index:1;min-height:100vh;min-height:100dvh;padding:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;text-align:center}
+h1{margin:0;font-size:clamp(32px,5vw,80px);color:#b3122e;line-height:1.2}
+h2{margin:0;font-size:clamp(22px,2.6vw,38px)}
+p{margin:0;max-width:36em;white-space:pre-line}
+body.host .card{font-weight:700}
+body.host #verse{font-size:1.25em;max-width:28em}
+button{font:inherit;border:0;border-radius:14px;padding:.5em 1.1em;background:#c4142f;color:#fff;font-weight:700;cursor:pointer;touch-action:manipulation}
+button.sub{background:#fff;color:#1c1440;box-shadow:inset 0 0 0 3px #1c1440}
+button:disabled{opacity:.35}
+input{font:inherit;padding:12px;border-radius:12px;border:3px solid #1c1440;background:#fff;color:#1c1440;text-align:center;width:min(300px,100%);-webkit-user-select:text;user-select:text}
+.row{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center}
+.card{background:#fff;box-shadow:0 4px 16px #5a2a0026;border-radius:20px;padding:16px 20px}
+.games{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;width:min(1000px,100%)}
+.games button{text-align:left}
+.games small{display:block;font-size:.85em;font-weight:400}
+.chip{background:#fff;border:2px solid #1c144033;border-radius:99px;padding:.15em .7em;font-weight:700}
+.chip.out{opacity:.3}
+#qr{background:#fff;border-radius:12px;padding:8px;width:180px}
+#qr svg{display:block;width:100%;height:auto}
+canvas.stage{width:min(100%,calc(74vh*16/9));aspect-ratio:16/9;background:#fff;box-shadow:0 0 0 4px #1c1440;border-radius:20px}
+.big{font-size:clamp(60px,12vw,180px);font-weight:800;line-height:1.1}
+.pad{display:grid;grid-template-columns:1fr 1fr;gap:14px;width:100%;max-width:440px}
+.pad button{height:34vh;font-size:44px;touch-action:none}
+.huge{width:min(320px,90vw);height:min(320px,90vw);border-radius:50%;font-size:40px}
+video{width:100%;max-width:440px;border-radius:16px;transform:scaleX(-1)}
+#corner{position:fixed;right:10px;top:8px;z-index:6;font-size:.8em;font-weight:700}
+/* 大螢幕：字級跟著投影解析度放大 */
+body.host{font-size:clamp(18px,min(1.9vw,2.8vh),36px)}
+body.host main{gap:.6em;padding:.8em}
+body.host #qr{width:min(28vh,18vw)}
+.games button{padding:.4em .8em}
+.games{width:min(96vw,60em)}
+.board{display:grid;grid-template-columns:1fr 1fr;grid-auto-flow:column;gap:.35em 1em}
+.word{-webkit-text-stroke:12px #1c1440;paint-order:stroke fill}
+</style>
+</head>
+<body>
+<canvas id="fx"></canvas><div id="corner"></div>
+<main id="app">載入中…</main>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+<script>
+'use strict';
+/* ===== 設定：想改秒數、分數、題目改這裡 ===== */
+const CFG = {
+  prefix: 'nye2027party-', max: 12, newYear: new Date(2027, 0, 1, 0, 0, 0),
+  points: [10, 8, 6, 5, 4, 3, 2, 1], duel: [8, 3], team: {win: 8, lose: 4, tie: 6},
+  shakeGoal: 60, raceSec: 35, rainSec: 45, duelSec: 90, answerSec: 5,
+  /* 手機不在同一個 Wi-Fi 連不上時，可在這裡加自己的 TURN 伺服器 */
+  ice: [{urls: 'stun:stun.l.google.com:19302'}]
+};
+const QUESTIONS = ['聖經裡有哪些人物？','挪亞方舟上有什麼動物？','聖經裡出現過哪些食物？','耶穌的十二門徒有誰？','新約聖經有哪些書卷？','舊約聖經有哪些書卷？','聖靈的果子有哪些？','教會聚會會做什麼？','小組聚會常吃什麼？','主日崇拜會看到什麼？','新年新希望常見的有哪些？','今年可以感恩的事有哪些？','跨年夜可以做什麼？','火鍋裡會放什麼？','夜市有什麼小吃？','便利商店可以買到什麼？','手搖飲有什麼品項？','台灣有哪些縣市？','行李箱裡會放什麼？','有什麼水果是紅色的？'];
+const FACES = ['🦁','🐑','🕊️','🐘','🦒','🐢','🐰','🐴','🐪','🐳','🦌','🐝'];
+const HUES = ['#c4142f','#0a6b43','#8a5200','#0b57b0','#b0126f','#4d6600','#a33d00','#5b2bb5','#00666b','#333333','#7a3b12','#8d0f9c'];
+const COLORS = [{k:'r',n:'紅色',c:'#ff4d5e'},{k:'g',n:'綠色',c:'#34c77b'},{k:'b',n:'藍色',c:'#4a9dff'},{k:'y',n:'黃色',c:'#ffc93c'}];
+const GAMES = [
+  {id:'rocket', name:'🎆 讚美升空', kind:'all', how:'用力搖手機，讓你的煙火衝上夜空，最快到頂的人贏。\n「凡有氣息的都要讚美耶和華！」詩篇 150:6'},
+  {id:'rain', name:'🍞 嗎哪雨', kind:'all', how:'按住 ◀ ▶ 移動。嗎哪 +1、聖經 +3、試探的蘋果 −2。'},
+  {id:'devil', name:'😈 抵擋魔鬼', kind:'all', how:'魔鬼叫你選哪個顏色，就「絕對不能」聽他的，快按別的顏色！看字的意思，不要被字的顏色迷惑。上當或太慢就出局。\n「務要抵擋魔鬼，魔鬼就必離開你們逃跑了。」雅各書 4:7'},
+  {id:'drop', name:'🏃 逃離試探', kind:'duel', how:'雙人對決。按住 ◀ ▶ 一路往下跳，可以撞開對手、踩對手的頭。被頂端追上、踩到陷阱會扣血，掉出畫面直接輸。'},
+  {id:'wrong', name:'🙃 年末大反差', kind:'all', min:2, how:'輪流在 5 秒內講一個「錯的」答案，但要同類型。講到正確答案就出局。主控負責判定。'},
+  {id:'mirror', name:'🔙 回首恩典', kind:'team', min:2, how:'道具：每隊 1 個空寶特瓶、每人 1 根筷子。背對瓶子，用手機自拍鏡頭當後視鏡，把筷子投進瓶口。投完換隊友，先投滿的隊伍贏。'},
+  {id:'dark', name:'👣 憑信心踏步', kind:'team', min:2, how:'道具：眼罩 2 副、地上貼 2 個方格。兩隊各派一人蒙眼原地踏步，音樂停時還在格子裡就得分。\n「我們行事為人是憑著信心，不是憑著眼見。」哥林多後書 5:7'}
+];
+
+const $ = s => document.querySelector(s);
+const app = $('#app');
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const store = {get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} }};
+
+/* ===== 聲音：程式合成，曲子用公版的〈Amazing Grace（奇異恩典）〉 ===== */
+let AC = null;
+function unlock() { const A = window.AudioContext || window.webkitAudioContext; if (!A) return; if (!AC) AC = new A(); if (AC.state !== 'running') AC.resume(); }
+function tone(f, at, len, vol = .12, type = 'triangle') {
+  if (!AC) return null;
+  const o = AC.createOscillator(), g = AC.createGain(), t = AC.currentTime + at;
+  o.type = type; o.frequency.value = f;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + .02); g.gain.exponentialRampToValueAtTime(.001, t + len);
+  o.connect(g); g.connect(AC.destination); o.start(t); o.stop(t + len + .05); return o;
+}
+const TUNE = [[294,1],[392,2],[494,.5],[392,.5],[494,2],[440,1],[392,2],[330,1],[294,2],[294,1],[392,2],[494,.5],[392,.5],[494,2],[440,.5],[494,.5],[587,3],[494,1],[587,1.5],[494,.5],[587,.5],[494,.5],[392,2],[294,1],[330,1.5],[392,.5],[392,.5],[330,.5],[294,2],[294,1],[392,2],[494,.5],[392,.5],[494,2],[440,1],[392,3]];
+function playTune(sec) {
+  const nodes = []; let at = 0, i = 0;
+  while (at < sec) { const [f, b] = TUNE[i++ % TUNE.length], len = b * .38; nodes.push(tone(f, at, Math.min(len, sec - at), .18)); at += len; }
+  return () => nodes.forEach(n => { try { n && n.stop(); } catch {} });
+}
+
+/* ===== 煙火 ===== */
+const fx = $('#fx'), fg = fx.getContext('2d'); let sparks = [], showUntil = 0, fxLast = 0;
+function burst(x = Math.random() * innerWidth, y = 60 + Math.random() * innerHeight * .5) {
+  const c = pick(HUES);
+  for (let i = 0; i < 60; i++) { const a = Math.random() * 7, v = 40 + Math.random() * 180; sparks.push({x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, t: 1.4, c}); }
+}
+function celebrate(sec) { showUntil = performance.now() + sec * 1000; }
+function fxFrame(now) {
+  const dt = Math.min(.05, (now - fxLast) / 1000); fxLast = now;
+  if (fx.width !== innerWidth || fx.height !== innerHeight) { fx.width = innerWidth; fx.height = innerHeight; }
+  fg.clearRect(0, 0, fx.width, fx.height);
+  if (now < showUntil && Math.random() < dt * 4) burst();
+  sparks = sparks.filter(s => (s.t -= dt) > 0);
+  for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 90 * dt; fg.globalAlpha = Math.min(1, s.t); fg.fillStyle = s.c; fg.fillRect(s.x, s.y, 7, 7); }
+  fg.globalAlpha = 1; requestAnimationFrame(fxFrame);
+}
+requestAnimationFrame(fxFrame);
+
+const room = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+const makePeer = id => new Peer(id, {config: {iceServers: CFG.ice}});
+
+/* ==================== 大螢幕 ==================== */
+function host() {
+  document.body.classList.add('host');
+  const players = new Map(); let leader = null, screen = 'home', game = null, code = '', acts = {}, last = performance.now(), duelQ = [], lastHud = 0;
+  const list = () => [...players.values()];
+  const send = (p, v) => { p.view = v; if (p.conn && p.conn.open) p.conn.send(v); };
+  const all = (ps, v) => ps.forEach(p => send(p, typeof v === 'function' ? v(p) : v));
+  const tag = p => `${p.face} ${esc(p.name)}`;
+  const top = (title, side = '') => `<div class="row"><h2>${title}</h2><span class="chip" id="side">${side}</span></div>`;
+  const setSide = t => { const e = $('#side'); if (e) e.textContent = t; };
+
+  /* 主控按鈕：大螢幕可以用滑鼠按，主控手機上也有同一組 */
+  function controls(title, buttons, extra = {}) {
+    acts = {}; buttons.forEach(b => acts[b.id] = b.fn);
+    let bar = $('#bar'); if (!bar) { bar = document.createElement('div'); bar.id = 'bar'; bar.className = 'row'; app.append(bar); }
+    bar.innerHTML = buttons.filter(b => !b.phoneOnly).map(b => `<button data-a="${b.id}" class="${b.sub ? 'sub' : ''}" ${b.off ? 'disabled' : ''}>${esc(b.label)}</button>`).join('');
+    bar.querySelectorAll('button').forEach(e => e.onclick = () => { unlock(); acts[e.dataset.a] && acts[e.dataset.a](); });
+    const L = players.get(leader);
+    if (L) send(L, {view: 'ctl', title, buttons: buttons.map(({id, label, off, sub}) => ({id, label, off, sub})), ...extra});
+  }
+
+  function home() {
+    if (game && game.stop) game.stop();
+    game = null; screen = 'home'; showUntil = 0;
+    const url = location.href.split('?')[0].split('#')[0] + '?room=' + code;
+    const q = qrcode(0, 'M'); q.addData(url); q.make();
+    const rank = list().sort((a, b) => b.score - a.score);
+    app.innerHTML = `<h1>跨年恩典派對 2027</h1>
+      <div class="row card"><div id="qr">${q.createSvgTag({cellSize: 4, margin: 0, scalable: true})}</div>
+        <div><p>手機掃碼加入，房號</p><div class="big" style="font-size:56px;letter-spacing:.15em">${code}</div>
+        <div class="row"><button class="sub" id="bot">＋機器人</button><button class="sub" id="nobot">清掉機器人</button></div></div></div>
+      <div class="row">${rank.map((p, i) => `<span class="chip ${p.online ? '' : 'out'}" style="border:2px solid ${p.color}">${i + 1}. ${tag(p)}${p.name === leader ? '（主控）' : ''} <b>${p.score}</b></span>`).join('') || '等大家加入…'}</div>
+      <div class="games">${GAMES.map(g => `<button data-g="${g.id}" class="sub" ${players.size >= (g.min || (g.kind === 'duel' ? 2 : 1)) ? '' : 'disabled'}>${g.name}<small>${g.kind === 'team' ? '分隊' : g.kind === 'duel' ? '雙人' : '全員'}${g.min || g.kind === 'duel' ? '・至少 2 人' : ''}</small></button>`).join('')}</div>`;
+    $('#bot').onclick = () => { addBot(); home(); };
+    $('#nobot').onclick = () => { list().filter(p => p.bot).forEach(p => players.delete(p.name)); home(); };
+    app.querySelectorAll('[data-g]').forEach(e => e.onclick = () => { unlock(); intro(e.dataset.g); });
+    const L = players.get(leader);
+    controls('挑一個遊戲', [
+      {id: 'random', label: '🎲 隨機抽', off: !players.size, fn: () => intro(pick(GAMES.filter(g => players.size >= (g.min || (g.kind === 'duel' ? 2 : 1)))).id)},
+      ...(L ? GAMES.map(g => ({id: g.id, label: g.name, sub: true, phoneOnly: true, off: players.size < (g.min || (g.kind === 'duel' ? 2 : 1)), fn: () => intro(g.id)})) : []),
+      {id: 'count', label: '⏳ 跨年倒數', fn: countdownScreen}
+    ]);
+    all(list().filter(p => p.name !== leader), {view: 'msg', text: '加入成功！\n等主控挑遊戲'});
+  }
+
+  function intro(id) {
+    if (screen !== 'home') return;
+    const g = GAMES.find(x => x.id === id);
+    if (!g || players.size < (g.min || (g.kind === 'duel' ? 2 : 1))) return;
+    screen = 'intro';
+    let ps = list(), teams = null;
+    if (g.kind === 'duel') {   // 輪流上場：排隊，排完再重抽
+      duelQ = duelQ.filter(n => players.has(n));
+      if (duelQ.length < 2) duelQ.push(...shuffle(ps.map(p => p.name).filter(n => !duelQ.includes(n))));
+      ps = duelQ.splice(0, 2).map(n => players.get(n));
+    }
+    if (g.kind === 'team') { teams = [{name: '紅隊', color: '#c4142f', m: []}, {name: '金隊', color: '#a86b00', m: []}]; shuffle(ps).forEach((p, i) => teams[i % 2].m.push(p)); }
+    app.innerHTML = `<h1>${g.name}</h1><p class="card">${g.how}</p><div class="row">${teams ? teams.map(t => `<span class="card" style="border:3px solid ${t.color}">${t.name}<br>${t.m.map(tag).join('、')}</span>`).join('') : ps.map(p => `<span class="chip">${tag(p)}</span>`).join(g.kind === 'duel' ? '<b>VS</b>' : '')}</div>`;
+    all(list().filter(p => p.name !== leader), p => ({view: 'msg', text: `${g.name}\n${teams ? '你在' + teams.find(t => t.m.includes(p)).name : ps.includes(p) ? '準備好！' : '這局觀戰'}`}));
+    controls(g.name, [{id: 'go', label: '開始', fn: () => countIn(g, ps, teams)}, {id: 'back', label: '返回', sub: true, fn: home}]);
+  }
+
+  function countIn(g, ps, teams) {
+    if (screen !== 'intro') return;
+    screen = 'countin'; acts = {}; let n = 3;
+    all(list(), {view: 'msg', text: '看大螢幕\n3、2、1…'});
+    const step = () => {
+      if (n === 0) { screen = 'playing'; app.innerHTML = ''; game = PLAY[g.id](ps, teams, g); all(list().filter(p => !ps.includes(p) && p.name !== leader), {view: 'msg', text: '觀戰中'}); return; }
+      app.innerHTML = `<h2>${g.name}</h2><div class="big">${n}</div>`; tone(440, 0, .2, .2); n--; setTimeout(step, 800);
+    };
+    step();
+  }
+
+  function board(title, gains) {
+    if (game && game.stop) game.stop();
+    game = null; screen = 'results';
+    gains.forEach(([p, v]) => p.score += v);
+    const got = new Map(gains.map(([p, v]) => [p, v]));
+    app.innerHTML = `<h1>${title}</h1><div class="board" style="grid-template-rows:repeat(${Math.ceil(players.size / 2)},auto)">${list().sort((a, b) => b.score - a.score).map((p, i) => `<div class="chip">${i + 1}. ${tag(p)}　+${got.get(p) || 0}　共 <b>${p.score}</b></div>`).join('')}</div>`;
+    celebrate(3); [523, 659, 784, 1047].forEach((f, i) => tone(f, i * .15, .4));
+    all(list().filter(p => p.name !== leader), p => ({view: 'msg', text: `${title}\n你 +${got.get(p) || 0} 分`}));
+    controls(title, [{id: 'home', label: '回首頁', fn: home}]);
+  }
+  const rankEnd = order => board(`🏆 ${order[0].face} ${esc(order[0].name)} 第一名`, order.map((p, i) => [p, order.length === 2 && game.duel ? CFG.duel[i] : CFG.points[i] || 1]));
+  const teamEnd = (teams, s) => {
+    const w = s[0] === s[1] ? -1 : s[0] > s[1] ? 0 : 1;
+    board(w < 0 ? '平手！' : `🏆 ${teams[w].name}獲勝`, teams.flatMap((t, i) => t.m.map(p => [p, w < 0 ? CFG.team.tie : i === w ? CFG.team.win : CFG.team.lose])));
+  };
+
+  function stage() { const c = document.createElement('canvas'); c.className = 'stage'; c.width = 960; c.height = 540; app.append(c); return c.getContext('2d'); }
+  function label(g, t, x, y, size = 24, color = '#1c1440', max) { g.fillStyle = color; g.font = `bold ${size}px system-ui`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, x, y, max); }
+  function token(g, p, x, y, r) { g.fillStyle = p.color; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, r - 5, 0, 7); g.fill(); label(g, p.face, x, y + 2, r * 1.25); }
+
+  /* ===== 七個遊戲 ===== */
+  const PLAY = {
+    rocket(ps) {
+      app.innerHTML = top('🎆 讚美升空'); const g = stage(), s = new Map(ps.map(p => [p, {n: 0, at: 0, done: 0}])); let left = CFG.raceSec, place = 0;
+      all(ps, {view: 'shake'});
+      const self = {
+        input(p, m) { const v = s.get(p), now = performance.now(); if (!v || v.done || m.t !== 'shake' || now - v.at < 110) return; v.at = now; if (++v.n >= CFG.shakeGoal) { v.done = ++place; send(p, {view: 'msg', text: `第 ${place} 個升空！`}); burst(); } },
+        bot(p) { if (Math.random() < .5) this.input(p, {t: 'shake'}); },
+        tick(dt) {
+          left -= dt; setSide(Math.ceil(left) + ' 秒');
+          g.clearRect(0, 0, 960, 540); const w = 960 / ps.length;
+          ps.forEach((p, i) => { const v = s.get(p), x = w * (i + .5), y = 470 - Math.min(1, v.n / CFG.shakeGoal) * 420; g.fillStyle = p.color; g.fillRect(x - 3, y + 24, 6, 470 - y); label(g, v.done ? '💥' : '🚀', x, y, 56); token(g, p, x, 488, Math.min(28, w / 2 - 4)); label(g, p.name, x, 526, 24, p.color, w - 6); });
+          if (left <= 0 || place === ps.length) rankEnd([...ps].sort((a, b) => (s.get(a).done || 99) - (s.get(b).done || 99) || s.get(b).n - s.get(a).n));
+        }
+      };
+      return self;
+    },
+
+    rain(ps) {
+      app.innerHTML = top('🍞 嗎哪雨'); const g = stage(), s = new Map(ps.map((p, i) => [p, {x: (i + .5) * 960 / ps.length, d: 0, n: 0}])); let left = CFG.rainSec, wait = 0, items = [];
+      all(ps, {view: 'lr'});
+      return {
+        input(p, m) { const v = s.get(p); if (v && m.t === 'dir') v.d = Math.sign(+m.d || 0); },
+        bot(p) { const v = s.get(p), t = items.filter(i => i.v > 0).sort((a, b) => b.y - a.y)[0]; v.d = t && Math.abs(t.x - v.x) > 25 ? Math.sign(t.x - v.x) : 0; },
+        tick(dt) {
+          left -= dt; wait -= dt; setSide(Math.ceil(left) + ' 秒');
+          if (wait <= 0) { wait = Math.max(.16, .45 - ps.length * .03); const r = Math.random(); items.push({x: 30 + Math.random() * 900, y: -20, s: 170 + Math.random() * 160, v: r < .08 ? 3 : r < .3 ? -2 : 1}); }
+          g.clearRect(0, 0, 960, 540);
+          s.forEach(v => v.x = Math.max(40, Math.min(920, v.x + v.d * 480 * dt)));
+          items = items.filter(it => {
+            it.y += it.s * dt;
+            if (it.y > 420 && it.y < 465) { let best = null, bd = 55; s.forEach(v => { const d = Math.abs(v.x - it.x); if (d < bd) { bd = d; best = v; } }); if (best) { best.n += it.v; return false; } }
+            label(g, it.v === 3 ? '📖' : it.v < 0 ? '🍎' : '🍞', it.x, it.y, 52); return it.y < 570;
+          });
+          const w = 960 / ps.length; s.forEach((v, p) => { token(g, p, v.x, 446, 34); label(g, p.name, v.x, 494, 22, p.color, w - 6); label(g, v.n, v.x, 522, 32, p.color); });
+          if (left <= 0) rankEnd([...ps].sort((a, b) => s.get(b).n - s.get(a).n));
+        }
+      };
+    },
+
+    devil(ps) {
+      let alive = [...ps], outs = [], round = 0, phase = '', t = 0, said, ink, ans = new Map(); const speed = new Map(ps.map(p => [p, 0]));
+      function ask() {
+        round++; phase = 'ask'; ans = new Map(); said = pick(COLORS); ink = round > 1 && Math.random() < .65 ? pick(COLORS.filter(c => c !== said)) : said;
+        t = Math.max(1, 3.2 - (round - 1) * .18);
+        const order = round > 5 ? shuffle(COLORS) : COLORS;
+        all(alive, {view: 'colors', round, colors: order});
+        app.innerHTML = top('😈 抵擋魔鬼', `第 ${round} 回合`) + `<h2>😈 魔鬼說：「快選這個！」</h2><div class="big word" style="color:${ink.c};font-size:min(20vw,28vh)">${said.n}</div><div class="row">${ps.map(p => `<span class="chip ${alive.includes(p) ? '' : 'out'}">${tag(p)}</span>`).join('')}</div>`;
+        tone(660, 0, .15, .2);
+      }
+      function reveal() {
+        phase = 'show'; t = 2.2;
+        let bad = alive.filter(p => !ans.has(p) || ans.get(p).k === said.k), msg;
+        if (bad.length === alive.length && alive.length > 1) { msg = '全部失手，這回合不算'; bad = []; }
+        else msg = bad.length ? bad.map(p => p.name).join('、') + ' 出局' : '全員過關';
+        alive = alive.filter(p => !bad.includes(p)); if (bad.length) outs.push(bad);
+        alive.forEach(p => speed.set(p, speed.get(p) + (ans.has(p) ? ans.get(p).t : 9)));
+        all(ps, p => ({view: 'msg', text: alive.includes(p) ? '抵擋成功！' : '上當了，出局'}));
+        app.innerHTML = top('😈 抵擋魔鬼', `第 ${round} 回合`) + `<h1>不能按${said.n}</h1><h2>${esc(msg)}</h2><p class="card">${alive.length === ps.length ? '全員站穩，魔鬼逃跑了！' : '「務要抵擋魔鬼」雅各書 4:7'}</p>`;
+      }
+      ask(); let asked = performance.now();
+      return {
+        input(p, m) { if (phase === 'ask' && m.t === 'color' && m.round === round && alive.includes(p) && !ans.has(p) && COLORS.some(c => c.k === m.k)) { ans.set(p, {k: m.k, t: (performance.now() - asked) / 1000}); send(p, {view: 'msg', text: '送出了，等結果…'}); } },
+        bot(p) { if (Math.random() < .2) this.input(p, {t: 'color', round, k: Math.random() < .93 ? pick(COLORS.filter(c => c !== said)).k : said.k}); },
+        tick(dt) {
+          t -= dt; if (t > 0) return;
+          if (phase === 'ask') return reveal();
+          if (alive.length <= (ps.length > 1 ? 1 : 0) || round >= 15) return rankEnd([...[...alive].sort((a, b) => speed.get(a) - speed.get(b)), ...[...outs].reverse().flat()]);
+          ask(); asked = performance.now();
+        }
+      };
+    },
+
+    drop(ps) {
+      app.innerHTML = top('🏃 逃離試探'); const g = stage(); let time = 0, plats = [];
+      const add = y => plats.push({x: 160 + Math.random() * 500, y, w: 140, bad: Math.random() < .18, id: Math.random()});
+      plats.push({x: 360, y: 230, w: 240, id: 1}); for (let y = 310; y < 620; y += 80) add(y);
+      const s = ps.map((p, i) => ({p, x: 430 + i * 100, y: 230, vy: 0, push: 0, d: 0, hp: 10, floor: 0, seen: new Set([1]), cd: 0}));
+      all(ps, {view: 'lr'});
+      const self = {
+        duel: true,
+        input(p, m) { const v = s.find(v => v.p === p); if (v && m.t === 'dir') v.d = Math.sign(+m.d || 0); },
+        bot(p) { const v = s.find(v => v.p === p), n = plats.filter(q => q.y > v.y + 10 && !q.bad).sort((a, b) => a.y - b.y)[0]; if (n) { const c = n.x + n.w / 2; v.d = Math.abs(c - v.x) > 30 ? Math.sign(c - v.x) : 0; } },
+        tick(dt) {
+          time += dt; setSide(Math.max(0, Math.ceil(CFG.duelSec - time)) + ' 秒');
+          const up = Math.min(70 + time * 2.2, 180);
+          plats.forEach(q => q.y -= up * dt); plats = plats.filter(q => q.y > -20); while (plats[plats.length - 1].y < 560) add(plats[plats.length - 1].y + 80);
+          for (const v of s) {
+            v.cd -= dt; v.push *= Math.exp(-5 * dt);
+            v.x = Math.max(175, Math.min(785, v.x + (v.d * 240 + v.push) * dt));
+            const oy = v.y; v.vy = Math.min(v.vy + 1100 * dt, 600); v.y += v.vy * dt;
+            for (const q of plats) if (v.vy >= 0 && oy <= q.y + up * dt + 3 && v.y >= q.y && v.x > q.x - 10 && v.x < q.x + q.w + 10) {
+              v.y = q.y; v.vy = 0;
+              if (!v.seen.has(q.id)) { v.seen.add(q.id); v.floor++; v.hp = q.bad ? v.hp - 4 : Math.min(10, v.hp + 1); }
+            }
+            if (v.y - 40 < 24) { v.hp -= 4; v.y = 90; v.vy = 200; }
+          }
+          const [a, b] = s, dx = b.x - a.x, dy = b.y - a.y;
+          if (Math.abs(dx) < 34 && Math.abs(dy) < 44) {
+            const top_ = dy > 0 ? a : b, low = top_ === a ? b : a;
+            if (top_.vy > low.vy + 60 && Math.abs(dy) > 18) { top_.vy = -420; top_.y = low.y - 44; low.hp -= 2; }
+            else { const k = Math.sign(dx) || 1; if (a.d === k && a.cd <= 0) { b.push = k * 520; a.cd = .35; } if (b.d === -k && b.cd <= 0) { a.push = -k * 520; b.cd = .35; } a.x -= k * 3; b.x += k * 3; }
+          }
+          g.clearRect(0, 0, 960, 540); g.fillStyle = '#e8f1ff'; g.fillRect(160, 0, 640, 540);
+          for (let x = 160; x < 800; x += 40) label(g, '▼', x + 20, 12, 24, '#c4142f');
+          plats.forEach(q => { g.fillStyle = q.bad ? '#c4142f' : '#1c1440'; g.fillRect(q.x, q.y, q.w, 10); if (q.bad) label(g, '🐍🐍🐍', q.x + q.w / 2, q.y - 8, 18); });
+          s.forEach((v, i) => { token(g, v.p, v.x, v.y - 25, 25); label(g, v.p.name, v.x, v.y - 64, 24, v.p.color); const x = i ? 880 : 80; token(g, v.p, x, 90, 48); label(g, v.p.name, x, 166, 30, v.p.color, 150); label(g, v.floor + ' 層', x, 230, 44); label(g, '❤️ ' + Math.max(0, v.hp), x, 296, 36); });
+          const out = v => v.hp <= 0 || v.y > 580;
+          if (out(a) || out(b) || time >= CFG.duelSec) {
+            const score = v => (out(v) ? 0 : 1e6) + v.floor * 100 + v.hp;
+            rankEnd([...s].sort((x, y) => score(y) - score(x)).map(v => v.p));
+          }
+        }
+      };
+      return self;
+    },
+
+    wrong(ps) {
+      const order = shuffle(ps), outs = [], qs = shuffle(QUESTIONS); let alive = [...order], cur = order[0], qi = 0, asked = new Set(), left = CFG.answerSec;
+      function draw() {
+        app.innerHTML = top('🙃 年末大反差', `剩 ${alive.length} 人`) + `<h1>${qs[qi % qs.length]}</h1><h2>輪到 ${tag(cur)}</h2><div class="big" id="sec"></div>`;
+        all(ps.filter(p => p.name !== leader), p => ({view: 'msg', text: !alive.includes(p) ? '你出局了' : p === cur ? '輪到你！\n講一個「錯的」答案' : `${cur.name} 回答中`}));
+        controls(`${cur.name}：${qs[qi % qs.length]}`, [{id: 'pass', label: '答錯了＝過關', fn: () => judge(false)}, {id: 'out', label: '講對了＝出局', fn: () => judge(true)}, {id: 'next', label: '換題目', sub: true, fn: () => { qi++; asked = new Set(); left = CFG.answerSec; draw(); }}]);
+      }
+      function judge(isOut) {
+        const i = order.indexOf(cur); asked.add(cur);
+        if (isOut) { alive = alive.filter(p => p !== cur); outs.push(cur); if (alive.length <= 1) return rankEnd([...alive, ...[...outs].reverse()]); }
+        for (let k = 1; k <= order.length; k++) { const n = order[(i + k) % order.length]; if (alive.includes(n)) { cur = n; break; } }
+        if (alive.every(p => asked.has(p))) { qi++; asked = new Set(); }
+        left = CFG.answerSec; draw();
+      }
+      draw();
+      return { input() {}, bot() {}, tick(dt) { left -= dt; const e = $('#sec'); if (e) e.textContent = left > 0 ? Math.ceil(left) : '時間到'; } };
+    },
+
+    mirror(ps, teams) {
+      const goal = Math.max(...teams.map(t => t.m.length)), n = [0, 0], log = []; let left = 180;
+      function draw() {
+        app.innerHTML = top('🔙 回首恩典') + `<div class="row">${teams.map((t, i) => `<div class="card" style="border:3px solid ${t.color}"><h2>${t.name}</h2><div class="big">${n[i]}<small style="font-size:30px">/${goal}</small></div>${t.m.map(tag).join('、')}</div>`).join('')}</div>`;
+        controls('投進就按隊伍', [...teams.map((t, i) => ({id: 't' + i, label: `${t.name} +1（${n[i]}）`, fn: () => { n[i]++; log.push(i); if (n[i] >= goal) return teamEnd(teams, n); draw(); }})), {id: 'undo', label: '復原', sub: true, off: !log.length, fn: () => { n[log.pop()]--; draw(); }}, {id: 'end', label: '結束', sub: true, fn: () => teamEnd(teams, n)}], {cam: true});
+      }
+      all(ps.filter(p => p.name !== leader), {view: 'cam'}); draw();
+      return { input() {}, bot() {}, tick(dt) { left -= dt; setSide(Math.max(0, Math.ceil(left)) + ' 秒'); if (left <= 0) teamEnd(teams, n); } };
+    },
+
+    dark(ps, teams) {
+      const rounds = Math.max(...teams.map(t => t.m.length)), n = [0, 0]; let r = 0, phase = 'ready', t = 0, ok = [false, false], stopTune = null;
+      const pair = () => teams.map(x => x.m[r % x.m.length]);
+      function draw() {
+        const [a, b] = pair();
+        app.innerHTML = top('👣 憑信心踏步', `第 ${r + 1} / ${rounds} 組`) + `<div class="big">${phase === 'ready' ? '蒙眼準備' : phase === 'music' ? '♪ 踏步 ♪' : '停！'}</div><h2>${tag(a)} VS ${tag(b)}</h2><h2>${teams[0].name} ${n[0]}　:　${n[1]} ${teams[1].name}</h2>`;
+        all(ps.filter(p => p.name !== leader), p => ({view: 'msg', text: p === a || p === b ? (phase === 'music' ? '踏步不要停！' : phase === 'ready' ? '換你！戴上眼罩' : '停！等判定') : '幫隊友加油'}));
+        const b_ = phase === 'ready' ? [{id: 'music', label: '播音樂', fn: () => { phase = 'music'; t = 10 + Math.random() * 15; unlock(); stopTune = playTune(t); draw(); }}]
+          : phase === 'music' ? []
+          : [...pair().map((p, i) => ({id: 'ok' + i, label: `${p.name}：${ok[i] ? '✅ 在格內' : '❌ 出格'}`, sub: true, fn: () => { ok[i] = !ok[i]; draw(); }})), {id: 'next', label: '確定', fn: () => { ok.forEach((v, i) => n[i] += v ? 1 : 0); ok = [false, false]; if (++r >= rounds) return teamEnd(teams, n); phase = 'ready'; draw(); }}];
+        controls('憑信心踏步（點名字切換結果）', b_);
+      }
+      draw();
+      return { input() {}, bot() {}, stop() { stopTune && stopTune(); }, tick(dt) { if (phase === 'music' && (t -= dt) <= 0) { phase = 'judge'; draw(); } } };
+    }
+  };
+
+  /* ===== 跨年倒數 ===== */
+  function countdownScreen() {
+    if (game && game.stop) game.stop();
+    screen = 'count'; let beeped = -1, done = false, demo = 0;
+    app.innerHTML = `<h2 id="ct">距離 2027 年還有</h2><div class="big" id="cv"></div><h2 id="champ"></h2><p class="card" id="verse">「你以恩典為年歲的冠冕。」詩篇 65:11</p>`;
+    all(list().filter(p => p.name !== leader), {view: 'msg', text: '抬頭看大螢幕\n一起倒數！'});
+    controls('跨年倒數', [{id: 'demo', label: '彩排 10 秒', sub: true, fn: () => { demo = Date.now() + 10000; done = false; showUntil = 0; $('#ct').textContent = '彩排中'; $('#champ').textContent = ''; $('#verse').textContent = '「你以恩典為年歲的冠冕。」詩篇 65:11'; }}, {id: 'home', label: '回首頁', sub: true, fn: home}]);
+    game = { input() {}, bot() {}, tick() {
+      const left = Math.ceil(((demo || CFG.newYear) - Date.now()) / 1000), e = $('#cv');
+      if (left > 0) {
+        const h = Math.floor(left / 3600), m = Math.floor(left / 60) % 60, s = left % 60;
+        e.textContent = left <= 10 ? left : [h, m, s].map(v => String(v).padStart(2, '0')).join(':');
+        if (left <= 10 && beeped !== left) { beeped = left; tone(523, 0, .3, .25); }
+      } else if (!done) {
+        done = true; e.textContent = '新年快樂'; $('#ct').textContent = '🎉 2027 🎉'; $('#verse').textContent = '「若有人在基督裡，他就是新造的人，舊事已過，都變成新的了。」哥林多後書 5:17';
+        const best = list().sort((a, b) => b.score - a.score)[0];
+        if (best && best.score) $('#champ').textContent = `年度冠軍：${best.face} ${best.name}`;
+        celebrate(90); playTune(40);
+        all(list().filter(p => p.name !== leader), {view: 'party'});
+      }
+    } };
+  }
+
+  /* ===== 玩家與連線 ===== */
+  const freeFace = () => FACES.find(f => !list().some(p => p.face === f)) || pick(FACES);
+  const newPlayer = (name, face) => ({name, face, color: HUES[players.size % HUES.length], score: 0, online: true});
+  function addBot() { if (players.size >= CFG.max) return; let i = 1; while (players.has('機器人' + i)) i++; const p = newPlayer('機器人' + i, freeFace()); p.bot = true; players.set(p.name, p); }
+  const electLeader = () => { const c = players.get(leader); if (c && c.online) return false; const n = list().find(p => p.online && !p.bot); const old = leader; leader = n ? n.name : null; return old !== leader; };
+
+  function onData(conn, m) {
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'join') {
+      const name = String(m.name || '').trim().slice(0, 8); if (!name) return;
+      let p = players.get(name);
+      if (p && (p.bot || (p.dev !== m.dev && p.online))) return conn.send({view: 'retry', text: '這個名字有人用了'});
+      if (!p) {
+        if (players.size >= CFG.max) return conn.send({view: 'retry', text: '房間滿了'});
+        const face = FACES.includes(m.face) && !list().some(q => q.face === m.face) ? m.face : freeFace();
+        p = newPlayer(name, face); players.set(name, p);
+      }
+      Object.assign(p, {conn, dev: m.dev, online: true, seen: Date.now()});
+      const changed = electLeader();
+      conn.send({view: 'hello', name, face: p.face, color: p.color});
+      if (screen === 'home') return home();
+      if (changed || p.name === leader) send(p, p.view && p.view.view === 'ctl' ? p.view : {view: 'msg', text: '加入了，下一局一起玩'});
+      else send(p, p.view || {view: 'msg', text: '加入了，下一局一起玩'});
+      return;
+    }
+    const p = list().find(q => q.conn === conn); if (!p) return;
+    p.seen = Date.now();
+    if (m.t === 'ping') return conn.send({view: 'pong'});
+    if (m.t === 'act') { if (p.name === leader && acts[m.id]) acts[m.id](); return; }
+    if (game) game.input(p, m);
+  }
+
+  setInterval(() => {   // 斷線偵測
+    let changed = false;
+    list().forEach(p => { if (!p.bot && p.online && Date.now() - p.seen > 12000) { p.online = false; changed = true; } });
+    if (!changed) return;
+    const old = players.get(leader), view = old && old.view;
+    if (electLeader() && view && view.view === 'ctl') send(players.get(leader) || old, view);
+    if (screen === 'home') home();
+  }, 3000);
+
+  setInterval(() => {
+    const now = performance.now(), dt = Math.min(.1, (now - last) / 1000); last = now;
+    const toNY = (CFG.newYear - Date.now()) / 1000;
+    $('#corner').textContent = toNY > 0 && toNY < 86400 && screen !== 'count' ? `距離 2027：${Math.floor(toNY / 3600)} 時 ${Math.floor(toNY / 60) % 60} 分` : '';
+    if (toNY > 0 && toNY <= 60 && screen !== 'count' && code) countdownScreen();   // 最後一分鐘自動切到倒數
+    if (!game) return;
+    if (screen === 'playing') list().filter(p => p.bot).forEach(p => { if (game) game.bot(p); });
+    if (game) game.tick(dt);
+  }, 33);
+
+  function open() {
+    code = Array.from({length: 4}, () => pick('ABCDEFGHJKMNPQRSTUVWXYZ')).join('');
+    if (location.protocol !== 'https:' && location.protocol !== 'http:') return stuck('這個檔案是直接打開的，手機掃碼會連不到。請先放到 GitHub Pages，再打開網址。');
+    const peer = makePeer(CFG.prefix + code);
+    const timer = setTimeout(() => { peer.destroy(); stuck('超過 10 秒連不上配對伺服器。\n1. 請用 Chrome 打開 GitHub Pages 的網址（不要用聊天或 App 裡的預覽畫面）\n2. 換成手機熱點再試一次\n3. 可能是免費配對伺服器暫時忙線，等幾分鐘再試'); }, 10000);
+    peer.on('open', () => { clearTimeout(timer); home(); });
+    peer.on('connection', c => c.on('data', m => onData(c, m)));
+    peer.on('disconnected', () => setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 1500));
+    peer.on('error', e => { if (e.type === 'unavailable-id') { peer.destroy(); open(); } else if (!app.querySelector('#qr') && screen === 'home') app.innerHTML = `<h2>連線伺服器出問題</h2><p>${esc(e.type)}\n請檢查網路後重新整理</p>`; });
+  }
+  function stuck(why) {
+    app.innerHTML = `<h2>開房沒成功</h2><p class="card" style="text-align:left">${esc(why)}</p><button id="again">重試</button>`;
+    $('#again').onclick = () => { app.innerHTML = '<p>開房中…</p>'; open(); };
+  }
+  addEventListener('beforeunload', e => { if (players.size) e.preventDefault(); });
+  open();
+}
+
+/* ==================== 手機 ==================== */
+function phone() {
+  let conn = null, me = null, view = {view: 'msg', text: '連線中…'}, shown = '', stream = null, motion = false, lastShake = 0, wantJoin = null;
+  const dev = store.get('nye-dev') || Math.random().toString(36).slice(2); store.set('nye-dev', dev);
+  const send = m => { if (conn && conn.open) conn.send(m); };
+
+  function form(err = '') {
+    let face = store.get('nye-face') || pick(FACES);
+    app.innerHTML = `<h1>跨年恩典派對</h1><p>房間 ${room}</p><p>${esc(err)}</p><input id="nm" maxlength="8" placeholder="你的名字" value="${esc(store.get('nye-name') || '')}">
+      <div class="row">${FACES.map(f => `<button class="${f === face ? '' : 'sub'}" data-f="${f}">${f}</button>`).join('')}</div><button id="join">加入</button>`;
+    app.querySelectorAll('[data-f]').forEach(b => b.onclick = () => { face = b.dataset.f; app.querySelectorAll('[data-f]').forEach(x => x.className = x === b ? '' : 'sub'); });
+    $('#join').onclick = async () => {
+      const name = $('#nm').value.trim(); if (!name) return $('#nm').focus();
+      unlock(); await askMotion();
+      store.set('nye-name', name); store.set('nye-face', face);
+      wantJoin = {t: 'join', name, face, dev}; app.innerHTML = '<p>連線中…</p>'; connect();
+    };
+  }
+  async function askMotion() {
+    try { if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) motion = await DeviceMotionEvent.requestPermission() === 'granted'; else motion = !!window.DeviceMotionEvent; } catch { motion = false; }
+  }
+  addEventListener('devicemotion', e => {
+    const a = e.accelerationIncludingGravity; if (!a || view.view !== 'shake') return;
+    const f = Math.hypot(a.x || 0, a.y || 0, a.z || 0), now = Date.now();
+    if (f > 18 && now - lastShake > 120) { lastShake = now; send({t: 'shake'}); }
+  });
+
+  let peer = null;
+  function connect() {
+    if (peer) peer.destroy();
+    peer = makePeer(); const mine = peer;
+    peer.on('open', () => {
+      conn = mine.connect(CFG.prefix + room);
+      conn.on('open', () => send(wantJoin));
+      conn.on('data', onView);
+      conn.on('close', () => retry(mine));
+    });
+    peer.on('error', () => retry(mine));
+  }
+  function retry(p) { if (p !== peer) return; app.innerHTML = '<p>連不上大螢幕，重新連線中…\n確認大螢幕開著，手機和它用同一個 Wi-Fi</p>'; shown = ''; setTimeout(() => { if (p === peer) connect(); }, 2500); }
+  setInterval(() => send({t: 'ping'}), 3000);
+
+  function onView(v) {
+    if (v.view === 'pong') return;
+    if (v.view === 'retry') { wantJoin = null; const p = peer; peer = null; p.destroy(); return form(v.text); }
+    if (v.view === 'hello') { me = v; return; }
+    const key = JSON.stringify(v); if (key === shown) return; shown = key; view = v; render();
+  }
+
+  function render() {
+    const v = view, head = me ? `<p class="chip" style="border:2px solid ${me.color}">${me.face} ${esc(me.name)}</p>` : '';
+    const camOn = v.view === 'cam' || v.cam;
+    if (!camOn && stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+    if (v.view === 'shake') app.innerHTML = head + `<button class="huge" id="tap">搖手機！</button><p>${motion ? '搖不動的話，狂點按鈕也可以' : '偵測不到搖晃，請狂點按鈕'}</p>`;
+    else if (v.view === 'lr') app.innerHTML = head + '<p>按住移動</p><div class="pad"><button data-d="-1">◀</button><button data-d="1">▶</button></div>';
+    else if (v.view === 'colors') app.innerHTML = head + `<p>😈 不要聽他的，按「別的」顏色</p><div class="pad">${v.colors.map(c => `<button data-c="${c.k}" style="background:${c.c};height:28vh" aria-label="${c.n}"></button>`).join('')}</div>`;
+    else if (v.view === 'ctl') app.innerHTML = head + `<h2>${esc(v.title)}</h2>${v.cam ? camHTML() : ''}<div class="row" style="flex-direction:column;width:100%">${v.buttons.map(b => `<button style="width:100%;max-width:420px" data-a="${b.id}" class="${b.sub ? 'sub' : ''}" ${b.off ? 'disabled' : ''}>${esc(b.label)}</button>`).join('')}</div>`;
+    else if (v.view === 'cam') app.innerHTML = head + '<p>背對瓶子，用鏡頭看後面</p>' + camHTML();
+    else if (v.view === 'party') { app.innerHTML = head + '<h1>🎉 新年快樂 🎉</h1><p>願神賜福你的 2027！</p>'; celebrate(60); }
+    else app.innerHTML = head + `<h2 style="white-space:pre-line">${esc(v.text || '')}</h2>`;
+
+    const tap = $('#tap'); if (tap) tap.onpointerdown = () => send({t: 'shake'});
+    app.querySelectorAll('[data-d]').forEach(b => {
+      b.onpointerdown = e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch {} send({t: 'dir', d: +b.dataset.d}); };
+      b.onpointerup = b.onpointercancel = () => send({t: 'dir', d: 0});
+      b.oncontextmenu = e => e.preventDefault();
+    });
+    app.querySelectorAll('[data-c]').forEach(b => b.onclick = () => send({t: 'color', k: b.dataset.c, round: v.round}));
+    app.querySelectorAll('[data-a]').forEach(b => b.onclick = () => send({t: 'act', id: b.dataset.a}));
+    const open = $('#camBtn'), video = $('video');
+    if (video && stream) { video.srcObject = stream; open.remove(); }
+    if (open) open.onclick = async () => {
+      try { stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'user'}}); const e = $('video'); if (e) { e.srcObject = stream; open.remove(); } }
+      catch { open.textContent = '打不開鏡頭，改用手機相機自拍模式'; }
+    };
+  }
+  const camHTML = () => '<video autoplay playsinline muted></video><button id="camBtn">打開後視鏡</button>';
+
+  form();
+}
+
+/* ===== 進入點 ===== */
+if (!window.Peer || !window.qrcode) app.innerHTML = '<p>元件載入失敗，請檢查網路後重新整理</p>';
+else if (room.length === 4) phone();
+else {
+  app.innerHTML = '<h1>跨年恩典派對 2027</h1><p>接電視或投影機的那台按「開房間」，其他人用手機掃碼。</p><button id="make">開房間（大螢幕）</button><input id="rc" maxlength="4" placeholder="或輸入 4 碼房號"><button class="sub" id="go">加入</button>';
+  $('#make').onclick = () => { unlock(); app.innerHTML = '<p>開房中…</p>'; host(); };
+  $('#go').onclick = () => { const c = $('#rc').value.trim().toUpperCase(); if (/^[A-Z]{4}$/.test(c)) location.search = '?room=' + c; };
+}
+</script>
+</body>
+</html>
